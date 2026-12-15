@@ -1423,6 +1423,20 @@ for ex in "${EXCLUDED[@]}"; do
 done
   mv "$tmp" "$file"
 }
+# Preserve explicitly supplied targets independently of discovery tools.
+# This also makes a skipped discovery stage a valid input for later stages.
+seed_original_hosts() {
+  local output="$1" host
+  mkdir -p "$(dirname "$output")"
+  : > "$output"
+  for host in "${DOMAINS[@]}" "${RAW_IPS[@]}" "${CIDRS[@]}"; do
+    [[ -n "$host" ]] && printf '%s\n' "$host" >> "$output"
+  done
+  sort -u "$output" -o "$output"
+  sanitize_host_list "$output"
+  apply_exclusions "$output"
+}
+
 # ───────────────────────────── Stage 1 ───────────────────────────────────────
 stage1_dir=""
 stage1_combined=""
@@ -1432,7 +1446,7 @@ run_stage1() {
   stage1_dir="$RUN_DIR/1_discovery"
   mkdir -p "$stage1_dir"
   stage1_combined="$stage1_dir/all_subdomains.txt"
-  : > "$stage1_combined"
+  seed_original_hosts "$stage1_combined"
   if [[ "${#DOMAINS[@]}" -eq 0 ]]; then
     warn "No domains provided — skipping subdomain discovery."
     return
@@ -3524,7 +3538,13 @@ gate_decision() {
 # *_resume_restore: used ONLY when resuming a stage a PRIOR run already
 # completed -- point the same variables at the SAME files WITHOUT truncating
 # them, so the real prior output survives for downstream stages.
-stage1_skip_defaults() { stage1_combined="$RUN_DIR/1_discovery/all_subdomains.txt"; mkdir -p "$RUN_DIR/1_discovery"; : > "$stage1_combined"; }
+stage1_skip_defaults() {
+  stage1_dir="$RUN_DIR/1_discovery"
+  stage1_combined="$stage1_dir/all_subdomains.txt"
+  seed_original_hosts "$stage1_combined"
+  ok "Discovery skipped — retained $(count_lines "$stage1_combined") original target(s) for subsequent stages."
+  set_active_candidates "$stage1_combined"
+}
 stage1_resume_restore() { stage1_combined="$RUN_DIR/1_discovery/all_subdomains.txt"; }
 
 stage2_skip_defaults() { stage2_combined="$RUN_DIR/2_permutations/alterx_permutations.txt"; mkdir -p "$RUN_DIR/2_permutations"; : > "$stage2_combined"; }
